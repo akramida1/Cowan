@@ -117,3 +117,25 @@ def test_operators_in_rcg_and_rce(tmp_path, cowan_code):
     assert rce.keys() == levels.keys()
     for j in levels:
         assert sorted(rce[j]) == pytest.approx(sorted(levels[j]), abs=0.002)
+    # all levels taken as known, those of one term 60 cm-1 too high
+    out, target = [], {}
+    for line in (folder / 'RCEOUT').read_text().splitlines():
+        m = re.match(r'( *-?\d+\.\d+)\*( *-?\d+\.\d+) +(\d+)(/2)? *-?\d+ '
+                     r'(\S+) +(\(\S+\) \w+)', line)
+        if m:
+            e = float(m[2]) + 0.06 * (m[5] == 'd24p' and m[6] == '(3F) 4G')
+            target.setdefault(int(m[3]) / (2 if m[4] else 1), []).append(e)
+            line = '%*.6f ' % (len(m[1]), e) + line[len(m[1]) + 1:]
+        out.append(line)
+    assert target.keys() == levels.keys()
+    (folder / 'RCEOUT').write_text('\n'.join(out) + '\n')
+    (folder / 'RCFIN').write_text('TUNE 200 2 600\n')
+    run(folder, 'RCF', 'tune')
+    run(folder, 'rcg11kd')
+    tuned = rcg_levels(folder)
+    moved = []
+    for j in levels:
+        assert sorted(tuned[j]) == pytest.approx(sorted(target[j]), abs=0.01)
+        moved += [abs(a - b) for a, b in zip(sorted(target[j]),
+                                             sorted(levels[j]))]
+    assert max(moved) > 0.04

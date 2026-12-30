@@ -430,6 +430,10 @@ Things to know:
 - With a tail, the level error is 1.4826 times the median deviation, not
   `STDEV`, so that a few wrongly assigned levels do not set it.
 - Without the block the results of RCE are unchanged.
+- In configurations with two s shells, such as 3d(n)4s and 3d(n)5s, use
+  the `BRILL` card of RCN2 and leave its R0 at the calculated value.
+- An unconstrained fit can diverge when many parameters are free or linked
+  and few levels are known. In our tests with the block none did.
 
 ## Relative-energy groups in an RCE fit
 
@@ -695,3 +699,26 @@ are given by
 
 With all factors equal to 1 the odd levels of Mn II and Fe II still
 improve, but the even levels of Cr II and Mn II get worse.
+
+### Corrections of the terms after a fit (`rcf tune`)
+
+A fit leaves deviations of tens to hundreds of cm-1. They spoil the mixing
+of close levels, and with it the gf values. `rcf tune`, run after RCE in a
+directory with `ING11`, `RCEOUT` and `TAPE2E.W` (or `TAPE2E`), adds to the
+energy matrices the smallest corrections that explain the deviations: one
+symmetric matrix for the states of each configuration with the same L and
+S, the same for all J. It writes them to `TAPEW` and `INGW`, together with
+`W3` and `WX` if the fit has them. The last run of RCG uses them with 21 in
+columns 91-92 of its control card and the fitted parameters in `ING11`.
+
+The line `TUNE 100 20 600 3` in `RCFIN` (these are the default values) gives
+the expected size of the corrections, the error allowed to a level, the
+deviation above which a level is not used, all in cm-1, and the number of
+level errors at which a level loses half its weight (0: never).
+
+The report `TUNEOUT` lists the corrections and the levels. It also gives the
+deviation of every known level from what all the *other* levels predict for
+it. That is the number to judge the setting by; the deviation after the
+corrections is small by construction. A level of a term that has no known
+level, in a configuration without other known states of its L and S, is not
+improved.

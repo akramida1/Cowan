@@ -117,7 +117,10 @@ CODATA = _group('CODATA 2022, transcribed in fundconst.f', """
 
 #: Pure mathematics.  Out of scope for `fundconst.f` on purpose: a
 #: measured value can go stale and these cannot.
+#: 1.4826 turns the median absolute deviation of a normal distribution
+#: into its standard deviation.
 MATHEMATICS = _group('pure mathematics', """
+    1.4826D0
     .333333333e+00 2.302585093D0 1.224744871D0 0.6875D0
 """)
 

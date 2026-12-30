@@ -14,6 +14,12 @@ next release is planned as 26.3.
   Deviating levels can be given less weight. Without the block nothing
   changes. See
   [MANUAL_ADDITIONS.md](MANUAL_ADDITIONS.md#prior-knowledge-of-the-parameters-in-an-rce-fit).
+- **`rcf prior`** writes the `PRIOR` block from the Hartree-Fock values.
+- **`rcf tune`** corrects the terms after a fit, so that the last run of RCG
+  has the measured levels and their mixing. See
+  [MANUAL_ADDITIONS.md](MANUAL_ADDITIONS.md#corrections-of-the-terms-after-a-fit-rcf-tune).
+- **RCE no longer stops when an energy overflows its field** in a diverging
+  fit; such levels are sorted last.
 - **New program `RCF`: calculated effective operators.** The effect of
   configurations that are not in the run, calculated from the RCN
   orbitals by perturbation theory, as two new parameters per

@@ -26,6 +26,10 @@
 !                        an OUTGINE with Hartree-Fock parameters, and writes
 !                        RCEINP.P: every parameter free and scaled to its
 !                        expected value, with a PRIOR block
+!     rcf tune           after the fit: reads TAPE2E.W (or TAPE2E), ING11 and
+!                        RCEOUT, and writes TAPEW and INGW with the smallest
+!                        corrections of the LS terms that bring the levels to
+!                        the measured ones, for the last run of RCG; report TUNEOUT
 !
 ! Every configuration gets two new parameters: W3, the terms in which only one
 ! open shell takes part, and WX, all others.  Their values are factors: 1 is
@@ -41,6 +45,11 @@
 !     PRIOR 0.80 0.03 F2(dd=) for rcf prior: ratio to Hartree-Fock and its
 !                            standard deviation, for parameters named as in the
 !                            table of subroutine prior; the last line counts
+!     TUNE 100 20 600 3      for rcf tune, in cm-1: expected size of the
+!                            corrections, error allowed to a level, and the
+!                            deviation above which a level is not used; then
+!                            the number of level errors at which a level loses
+!                            half its weight (0: never)
 module rcfm
   implicit none
   integer, parameter :: dp=kind(1d0), km=1801, ko=20, mc=200, ks=8
@@ -964,7 +973,7 @@ contains
             nsc=nsc+1; if(nsc>100) call fail('too many SCALE lines in RCFIN')
             q=adjustl(q(7:)); read(q,*,iostat=ios) scv(nsc); if(ios/=0) call fail('SCALE line of RCFIN: '//q)
             scn(nsc)=adjustl(q(index(q,' '):))
-         else if(q(1:6)=='PRIOR ') then; cycle
+         else if(q(1:6)=='PRIOR '.or.q(1:5)=='TUNE ') then; cycle
          else; call fail('unknown line in RCFIN: '//q)
          end if
       end do
@@ -1221,6 +1230,321 @@ contains
       low=achar(iachar(lsym(l+1:l+1))+32)
     end function
   end subroutine
+  subroutine tune
+    ! Corrections of the energy matrices after a fit.  Inside every block of LS
+    ! states of one configuration with the same L and S, a symmetric matrix, the
+    ! same for all J, is added to the energy matrix.  Its elements are taken to be
+    ! random with standard deviation sg, and the levels to be measured with the
+    ! error se; the most probable matrices then follow from the deviations of
+    ! the known levels.  Two levels i, j are correlated by
+    !     K(i,j) = sg**2 SUM_blocks (v_i . v_j)**2,
+    ! v being the parts of their eigenvectors in the block.  Configurations and
+    ! terms without known levels stay as they are.
+    type jblock
+       integer :: n=0
+       real(dp) :: j
+       integer, allocatable :: c(:),b(:),p(:)          ! configuration, LS block, place in it
+       character(8), allocatable :: id(:)
+       real(dp), allocatable :: h(:,:),w(:,:),v0(:,:),v(:,:),e0(:),e(:)
+    end type
+    type(jblock), allocatable :: q(:)
+    type(sq), allocatable :: d(:)
+    integer, parameter :: mb=4000
+    integer :: nset,nc(2),ls(ks,mc),occ(ks,mc),iset,ncd,nscr,npar,j1x,i,j,k,l,m,n,ic,ios,i1,i2,nl,nk,nbl,it,c0,nold,far
+    integer, allocatable :: npj(:,:),ncfg(:),lj(:),lr(:),cur(:),bc(:),bn(:),ow(:),kf(:)
+    character(8), allocatable :: bid(:,:)
+    character(4), allocatable :: bt(:)
+    character(10), allocatable :: yid(:,:)
+    character(18) :: name(mc)
+    character(200) :: t
+    character(8) :: sj
+    character(4) :: tm
+    character(10), allocatable :: pn(:)
+    character(2) :: cq
+    logical :: ex
+    logical, allocatable :: use(:)
+    real(dp) :: unit,sg,se,cl,tl,x,y,s1,s2
+    real(dp), allocatable :: pv(:),a(:,:),eo(:),ec(:),cj(:),g(:,:),rh(:),qi(:),e1(:),big(:)
+    sg=100; se=20; cl=600; tl=3
+    open(14,file='RCFIN',status='old',iostat=ios)
+    if(ios==0) then
+       do
+          read(14,'(a)',iostat=ios) t; if(ios/=0) exit
+          t=adjustl(t); if(t(1:5)/='TUNE ') cycle
+          t=trim(t(6:))//' /'; read(t,*,iostat=ios) sg,se,cl,tl; if(ios/=0.or.sg<=0d0.or.se<=0d0.or.tl<0d0) call fail('TUNE line of RCFIN: '//trim(t))
+       end do
+       close(14)
+    end if
+    call readcards(nset,nc,ls,occ,name)
+    open(10,file='ING11',status='old'); read(10,'(a)') t; close(10)
+    read(t(51:60),*,iostat=ios) unit; if(ios/=0.or.unit<=0d0) unit=1000d0
+    sg=sg/unit; se=se/unit; cl=cl/unit
+    inquire(file='TAPE2E.W',exist=ex)
+    if(ex) then; open(12,file='TAPE2E.W',status='old',form='unformatted')
+    else; open(12,file='TAPE2E',status='old',form='unformatted',iostat=ios); if(ios/=0) call fail('no TAPE2E.W and no TAPE2E'); end if
+    open(11,file='RCEOUT',status='old',iostat=ios); if(ios/=0) call fail('no RCEOUT')
+    open(23,file='TAPEW',status='replace',form='unformatted'); open(24,file='INGW',status='replace')
+    open(9,file='TUNEOUT',status='replace'); write(24,'(a)') '  SET CONF  W3        WX'
+    write(9,'(a,3f8.1)') ' RCF TUNE: CORRECTIONS, LEVEL ERROR, LARGEST DEVIATION (CM-1)',sg*unit,se*unit,cl*unit
+    c0=0
+    do iset=1,nset
+       read(12) ncd,nscr,npar,j1x; backspace(12)
+       if(j1x/=nc(iset)) call fail('ING11 and the matrices do not agree')
+       allocate(npj(j1x,j1x),pn(npar),pv(npar),ow(npar),q(nscr)); npj=0
+       read(12) ncd,nscr,npar,j1x,((npj(i,j),j=i,j1x),i=1,j1x)
+       ow=0; k=0
+       do ic=1,j1x; ow(k+1)=ic; k=k+npj(ic,ic); end do    ! the average energies
+       ! ------------------------------------------------ levels and parameters
+       do i=1,3                                 ! control card, names, card of RCE
+          if(i==2) then
+             do k=1,1+j1x/7; read(11,'(a)',iostat=ios) t; end do
+          else
+             do; read(11,'(a)',iostat=ios) t; if(ios/=0) call fail('RCEOUT holds too few sets'); if(t/=' ') exit; end do
+          end if
+       end do
+       allocate(eo(30000),ec(30000),cj(30000),kf(30000)); nl=0
+       do
+          read(11,'(a)',iostat=ios) t; if(ios/=0) call fail('no parameters in RCEOUT')
+          if(index(t,'PARAMETER FLAG')>0) exit
+          if(t==' ') cycle
+          nl=nl+1; if(nl>30000) call fail('too many levels')
+          i=index(t,'.'); j=i+verify(t(i+1:),'0123456789')     ! the flag follows the first number
+          read(t(:j-1),*,iostat=ios) eo(nl); if(ios==0) read(t(j+1:24),*,iostat=ios) ec(nl)
+          if(ios==0) read(t(25:28),*,iostat=ios) k; cq=t(29:30)
+          if(ios/=0) call fail('level line of RCEOUT: '//trim(t))
+          kf(nl)=0; if(t(j:j)=='*') kf(nl)=1; cj(nl)=k; if(cq=='/2') cj(nl)=k/2d0
+       end do
+       do i=1,npar
+          read(11,'(a)',iostat=ios) t; if(ios==0) read(t(:29),'(a10,5x,f14.6)',iostat=ios) pn(i),pv(i)
+          if(ios/=0) call fail('parameters of RCEOUT and of the matrices do not agree')
+          if((pn(i)(1:4)=='EAV ').neqv.(ow(i)>0)) call fail('RCEOUT does not belong to these matrices: '//pn(i))
+       end do
+       do                                        ! to the next set
+          read(11,'(a)',iostat=ios) t; if(ios/=0) exit
+          if(t(5:5)/=' '.and.t(1:4)==' '.and.verify(trim(t(:35)),' 0123456789.-+')==0) then; backspace(11); exit; end if
+       end do
+       ! ------------------------------------------------ energy matrices
+       allocate(bc(mb),bn(mb),bt(mb)); nbl=0; bn=0
+       do l=1,nscr
+          read(12) i1,i2,sj,m; backspace(12); allocate(ncfg(m),yid(m,2),a(m,m)); read(12) i1,i2,sj,m,ncfg,yid; read(12)
+          associate(z=>q(l))
+            z%n=m; allocate(z%c(m),z%b(m),z%p(m),z%id(m),z%h(m,m),z%w(m,m),z%v0(m,m),z%v(m,m),z%e0(m),z%e(m))
+            z%c=ncfg; z%h=0; z%w=0; z%j=(weight(sj)-1)/2
+            do i=1,npar
+               if(ow(i)>0) then
+                  do k=1,m; if(ncfg(k)==ow(i)) z%h(k,k)=z%h(k,k)+pv(i); end do; cycle
+               end if
+               call unpk(12,m,a)
+               do k=1,m; do j=1,k-1; x=a(k,j)+a(j,k); a(k,j)=x; a(j,k)=x; end do; end do
+               z%h=z%h+pv(i)*a; if(pn(i)(1:3)=='W3 '.or.pn(i)(1:3)=='WX ') z%w=z%w+pv(i)*a
+            end do
+            read(12)
+            do i=1,m                             ! the LS block of a state
+               z%id(i)=yid(i,1)(:8); j=max(index(yid(i,1),')',.true.),index(yid(i,1),']',.true.),index(yid(i,1),'>',.true.))
+               tm=adjustl(yid(i,1)(j+1:)); k=verify(tm,'0123456789'); if(j==0.or.k<2) call fail('no LS term in the label '//yid(i,1))
+               tm=tm(:k); k=0
+               do n=1,nbl; if(bc(n)==ncfg(i).and.bt(n)==tm) k=n; end do
+               if(k==0) then; nbl=nbl+1; if(nbl>mb) call fail('too many LS blocks'); k=nbl; bc(k)=ncfg(i); bt(k)=tm; end if
+               z%b(i)=k; z%p(i)=count(z%b(:i-1)==k)+1
+            end do
+          end associate
+          deallocate(ncfg,yid,a)
+       end do
+       do l=1,nscr; do i=1,q(l)%n; bn(q(l)%b(i))=max(bn(q(l)%b(i)),q(l)%p(i)); end do; end do
+       allocate(bid(max(1,maxval(bn)),nbl)); bid=' '
+       do l=1,nscr; do i=1,q(l)%n; associate(z=>q(l))
+          if(bid(z%p(i),z%b(i))==' ') bid(z%p(i),z%b(i))=z%id(i)
+          if(bid(z%p(i),z%b(i))/=z%id(i).or.count(z%b==z%b(i))/=bn(z%b(i))) call fail('LS blocks differ between J values')
+       end associate; end do; end do
+       allocate(d(nbl)); do i=1,nbl; allocate(d(i)%a(bn(i),bn(i))); d(i)%a=0; end do
+       !$omp parallel do schedule(dynamic,1)
+       do l=1,nscr; q(l)%v0=q(l)%h; call eigsym(q(l)%n,q(l)%v0,q(l)%e0); q(l)%v=q(l)%v0; q(l)%e=q(l)%e0; end do
+       ! ------------------------------------------------ the known levels
+       allocate(lj(nl),lr(nl),cur(nl),use(nl)); lj=0; use=.false.; nold=0; far=0
+       do l=1,nscr
+          if(count(abs(cj(:nl)-q(l)%j)<.1d0)/=q(l)%n) call fail('numbers of levels in RCEOUT and of states differ')
+          do i=1,nl
+             if(abs(cj(i)-q(l)%j)>.1d0) cycle
+             lj(i)=l; lr(i)=minloc(abs(q(l)%e0-ec(i)),1); if(abs(q(l)%e0(lr(i))-ec(i))>20/unit+1d-6*abs(ec(i))) nold=nold+1
+             if(kf(i)==1) cycle
+             if(abs(eo(i)-q(l)%e0(lr(i)))>cl) then; far=far+1; else; use(i)=.true.; end if
+          end do
+       end do
+       if(nold>0) call fail('energies in RCEOUT are not those of the matrices; same run, fitted parameters?')
+       nk=0; do i=1,nl; if(.not.use(i)) cycle; nk=nk+1; kf(nk)=i; end do; cur=lr
+       allocate(g(nk,nk),rh(nk),qi(nk),e1(nk)); e1=se**2      ! variances of the levels
+       do it=1,8
+          if(nk==0) exit
+          do i=1,nk
+             l=lj(kf(i)); k=cur(kf(i)); rh(i)=eo(kf(i))-q(l)%e(k)
+             associate(z=>q(l)); do m=1,z%n; do n=1,z%n; if(z%b(n)==z%b(m)) rh(i)=rh(i)+z%v(n,k)*z%v(m,k)*d(z%b(m))%a(z%p(n),z%p(m)); end do; end do; end associate
+          end do
+          !$omp parallel do schedule(dynamic,4) private(i,k,m,n,x,big,i1)
+          do i=1,nk
+             do k=i,nk
+                allocate(big(nbl)); big=0
+                associate(z=>q(lj(kf(i))),y1=>q(lj(kf(k))))
+                  ! v_i . v_k in every block; both J must hold it
+                  call dots(z%n,z%b,z%p,z%v(:,cur(kf(i))),y1%n,y1%b,y1%p,y1%v(:,cur(kf(k))),big)
+                end associate
+                g(i,k)=sg**2*sum(big**2); deallocate(big)
+             end do
+          end do
+          do i=1,nk; g(i:,i)=g(i,i:); g(i,i)=g(i,i)+e1(i); end do
+          call cholsol(nk,g,rh,qi)
+          ! a level that does not follow the others loses weight
+          if(tl>0d0) then; do i=1,nk; e1(i)=(e1(i)+se**2*(1+(e1(i)*rh(i)/(tl*se))**2))/2; end do; end if
+          do i=1,nbl; d(i)%a=0; end do
+          do i=1,nk
+             associate(z=>q(lj(kf(i)))); k=cur(kf(i))
+               do m=1,z%n; do n=1,z%n
+                  if(z%b(n)==z%b(m)) d(z%b(m))%a(z%p(n),z%p(m))=d(z%b(m))%a(z%p(n),z%p(m))+sg**2*rh(i)*z%v(n,k)*z%v(m,k)
+               end do; end do
+             end associate
+          end do
+          !$omp parallel do schedule(dynamic,1) private(m,n)
+          do l=1,nscr
+             associate(z=>q(l))
+               z%v=z%h
+               do m=1,z%n; do n=1,z%n; if(z%b(n)==z%b(m)) z%v(n,m)=z%v(n,m)+d(z%b(m))%a(z%p(n),z%p(m)); end do; end do
+               call eigsym(z%n,z%v,z%e)
+             end associate
+          end do
+          do i=1,nl; cur(i)=maxloc(abs(matmul(q(lj(i))%v0(:,lr(i)),q(lj(i))%v)),1); end do
+       end do
+       ! ------------------------------------------------ report and files
+       s1=0; s2=0
+       do i=1,nk; k=kf(i); s1=s1+(eo(k)-q(lj(k))%e0(lr(k)))**2; s2=s2+(eo(k)-q(lj(k))%e(cur(k)))**2; end do
+       if(nk>0) then; s1=sqrt(s1/nk)*unit; s2=sqrt(s2/nk)*unit; end if
+       write(*,'(a,i2,a,i5,a,i4,a,f8.1,a,f8.1,a)') ' RCF: SET',iset,':',nk,' LEVELS USED,',far,' TOO FAR; RMS DEVIATION',s1,' ->',s2,' CM-1'
+       write(9,'(/a,i2,a,i5,a,i4,a,f8.1,a,f8.1)') ' SET',iset,':',nk,' LEVELS USED,',far,' TOO FAR; RMS DEVIATION',s1,' ->',s2
+       ! a level predicted from all others: measured value - rh/qi
+       if(nk>4) then
+          do i=1,nk; e1(i)=abs(rh(i)/qi(i))*unit; end do
+          write(*,'(a,3f8.1)') '      EVERY LEVEL PREDICTED FROM THE OTHERS: MEDIAN DEVIATION, 80 PERCENT, RMS',rank1(.5d0),rank1(.8d0),sqrt(sum(e1**2)/nk)
+          write(9,'(a,3f8.1)') ' EVERY LEVEL PREDICTED FROM THE OTHERS: MEDIAN DEVIATION, 80 PERCENT, RMS',rank1(.5d0),rank1(.8d0),sqrt(sum(e1**2)/nk)
+          do i=1,nk; e1(i)=abs(eo(kf(i))-q(lj(kf(i)))%e0(lr(kf(i))))*unit; end do
+          write(*,'(a,3f8.1)') '      THE SAME BEFORE THE CORRECTIONS                                         ',rank1(.5d0),rank1(.8d0),sqrt(sum(e1**2)/nk)
+          write(9,'(a,3f8.1)') ' THE SAME BEFORE THE CORRECTIONS                                         ',rank1(.5d0),rank1(.8d0),sqrt(sum(e1**2)/nk)
+       end if
+       write(9,'(/a)') ' CORRECTIONS (CM-1) OF THE STATES:  CONFIGURATION, STATE, DIAGONAL ELEMENT, LARGEST OTHER ELEMENT'
+       do i=1,nbl; do j=1,bn(i)
+          x=0; do k=1,bn(i); if(k/=j) x=max(x,abs(d(i)%a(j,k))); end do
+          if(max(x,abs(d(i)%a(j,j)))*unit>.05d0) write(9,'(1x,a,2x,a,2f10.1)') name(c0+bc(i)),bid(j,i),d(i)%a(j,j)*unit,x*unit
+       end do; end do
+       write(9,'(/a)') ' KNOWN LEVELS:    J    MEASURED     FITTED      TUNED   (* NOT USED)'
+       do i=1,nk; use(kf(i))=.false.; k=kf(i); write(9,'(14x,f5.1,3f12.4)') cj(k),eo(k),q(lj(k))%e0(lr(k)),q(lj(k))%e(cur(k)); end do
+       write(23) iset,nscr,j1x
+       do ic=1,j1x; write(24,'(2i5,2f10.4,3x,a)') iset,ic,1d0,0d0,name(c0+ic); end do
+       do l=1,nscr
+          associate(z=>q(l))
+            write(23) z%j,z%n; allocate(a(z%n,z%n))
+            do ic=1,j1x
+               a=0
+               do m=1,z%n; do n=1,z%n
+                  if(z%c(m)/=ic.or.z%c(n)/=ic) cycle
+                  a(n,m)=z%w(n,m); if(z%b(n)==z%b(m)) a(n,m)=a(n,m)+d(z%b(m))%a(z%p(n),z%p(m))
+               end do; end do
+               call pksym(23,z%n,a); a=0; call pksym(23,z%n,a)
+            end do
+            deallocate(a)
+          end associate
+       end do
+       deallocate(npj,pn,pv,ow,q,eo,ec,cj,kf,bc,bn,bt,bid,d,lj,lr,cur,use,g,rh,qi,e1)
+       c0=c0+j1x
+    end do
+    close(12); close(11); close(23); close(24); close(9)
+    write(*,'(a)') ' RCF: TAPEW, INGW AND TUNEOUT WRITTEN'
+  contains
+    real(dp) function rank1(f)
+      ! the value of e1 that a fraction f of its elements does not exceed
+      real(dp), intent(in) :: f
+      integer :: i
+      rank1=0
+      do i=1,nk; if(count(e1(:nk)<=e1(i))>=f*nk.and.count(e1(:nk)<e1(i))<f*nk) rank1=e1(i); end do
+    end function
+    real(dp) function weight(s)
+      ! 2J+1 from '  J= 1.5'
+      character(8), intent(in) :: s
+      real(dp) :: z
+      read(s(index(s,'=')+1:),*) z; weight=2*z+1
+    end function
+    subroutine dots(n1,b1,p1,v1,n2,b2,p2,v2,s)
+      integer, intent(in) :: n1,n2,b1(:),p1(:),b2(:),p2(:)
+      real(dp), intent(in) :: v1(:),v2(:)
+      real(dp), intent(inout) :: s(:)
+      real(dp) :: f(size(bid,1),size(bid,2))
+      integer :: i
+      f=0; do i=1,n1; f(p1(i),b1(i))=v1(i); end do
+      do i=1,n2; s(b2(i))=s(b2(i))+f(p2(i),b2(i))*v2(i); end do
+    end subroutine
+  end subroutine
+  subroutine cholsol(n,g,x,q)
+    ! solves g x = x for a positive definite matrix; q: diagonal of its inverse
+    integer, intent(in) :: n
+    real(dp), intent(inout) :: g(n,n),x(n)
+    real(dp), intent(out) :: q(n)
+    real(dp) :: y(n)
+    integer :: i,j
+    do j=1,n
+       if(j>1) g(j:n,j)=g(j:n,j)-matmul(g(j:n,1:j-1),g(j,1:j-1))
+       if(g(j,j)<=0d0) call fail('matrix of the levels is not positive')
+       g(j:n,j)=g(j:n,j)/sqrt(g(j,j))
+    end do
+    do i=1,n; x(i)=(x(i)-dot_product(g(i,1:i-1),x(1:i-1)))/g(i,i); end do
+    do i=n,1,-1; x(i)=(x(i)-dot_product(g(i+1:n,i),x(i+1:n)))/g(i,i); end do
+    !$omp parallel do private(i,y) schedule(dynamic,8)
+    do j=1,n
+       y=0; y(j)=1/g(j,j)
+       do i=j+1,n; y(i)=-dot_product(g(i,j:i-1),y(j:i-1))/g(i,i); end do
+       q(j)=sum(y(j:n)**2)
+    end do
+  end subroutine
+  subroutine eigsym(n,a,d)
+    ! eigenvalues, ascending, and vectors (columns of a) of a symmetric matrix:
+    ! Householder reduction and implicit QL
+    integer, intent(in) :: n
+    real(dp), intent(inout) :: a(n,n)
+    real(dp), intent(out) :: d(n)
+    real(dp) :: e(n),u(n),p(n),h,f,g,s,c,b,r,t(n)
+    real(dp), allocatable :: z(:,:)
+    integer :: i,j,k,l,m,it
+    allocate(z(n,n)); z=0; do i=1,n; z(i,i)=1; end do
+    do k=1,n-2
+       s=sqrt(sum(a(k+1:n,k)**2)); if(s==0d0) cycle
+       u(k+1:n)=a(k+1:n,k); u(k+1)=u(k+1)+sign(s,u(k+1)); h=sum(u(k+1:n)**2)/2; if(h==0d0) cycle
+       p(k+1:n)=0; do j=k+1,n; p(k+1:n)=p(k+1:n)+a(k+1:n,j)*u(j); end do
+       p(k+1:n)=p(k+1:n)/h; f=dot_product(u(k+1:n),p(k+1:n))/(2*h); p(k+1:n)=p(k+1:n)-f*u(k+1:n)
+       do j=k+1,n; a(k+1:n,j)=a(k+1:n,j)-u(k+1:n)*p(j)-p(k+1:n)*u(j); end do
+       a(k+1,k)=-sign(s,u(k+1)); a(k,k+1)=a(k+1,k)
+       t=0; do j=k+1,n; t=t+z(:,j)*u(j); end do
+       do j=k+1,n; z(:,j)=z(:,j)-t*(u(j)/h); end do
+    end do
+    do i=1,n; d(i)=a(i,i); end do
+    e=0; do i=1,n-1; e(i)=a(i+1,i); end do
+    do l=1,n
+       it=0
+       do
+          do m=l,n-1; if(abs(e(m))<=epsilon(1d0)*(abs(d(m))+abs(d(m+1)))) exit; end do
+          if(m==l) exit
+          it=it+1; if(it>60) call fail('eigenvalues do not converge')
+          g=(d(l+1)-d(l))/(2*e(l)); r=sqrt(g*g+1); g=d(m)-d(l)+e(l)/(g+sign(r,g)); s=1; c=1; b=0
+          do i=m-1,l,-1
+             f=s*e(i); h=c*e(i); r=sqrt(f*f+g*g); e(i+1)=r
+             if(r==0d0) then; d(i+1)=d(i+1)-b; e(m)=0; exit; end if
+             s=f/r; c=g/r; g=d(i+1)-b; r=(d(i)-g)*s+2*c*h; b=s*r; d(i+1)=g+b; g=c*r-h
+             t=z(:,i+1); z(:,i+1)=s*z(:,i)+c*t; z(:,i)=c*z(:,i)-s*t
+          end do
+          if(r==0d0.and.i>=l) cycle
+          d(l)=d(l)-b; e(l)=g; e(m)=0
+       end do
+    end do
+    do i=1,n-1
+       k=i-1+minloc(d(i:n),1)
+       if(k/=i) then; f=d(i); d(i)=d(k); d(k)=f; t=z(:,i); z(:,i)=z(:,k); z(:,k)=t; end if
+    end do
+    a=z
+  end subroutine
   integer function sum1(npj,ic)
     integer, intent(in) :: npj(:,:),ic
     integer :: i
@@ -1274,7 +1598,8 @@ program rcf
   case('run'); call runrcg(trim(prog))
   case('fold'); call fold
   case('prior'); call prior
+  case('tune'); call tune
   case('all'); call decks(nd); call runrcg(trim(prog)); call fold
-  case default; write(*,'(a)') ' USAGE: rcf decks | rcf run rcgprogram | rcf fold | rcf all rcgprogram | rcf prior'
+  case default; write(*,'(a)') ' USAGE: rcf decks | rcf run rcgprogram | rcf fold | rcf all rcgprogram | rcf prior | rcf tune'
   end select
 end program

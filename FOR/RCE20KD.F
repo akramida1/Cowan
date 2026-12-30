@@ -3659,7 +3659,9 @@ C   9 FORMAT (1H1)
   500 IEND=1
   120 IF (JX.NE.JN) THEN
         DO J=JN,JX
-          READ (A(J),13) F(J)
+C           AN ENERGY TOO LARGE FOR ITS FIELD (STARS) GOES LAST
+          READ (A(J),13,IOSTAT=IOS) F(J)
+          IF (IOS.NE.0) F(J)=1.D30
         ENDDO
    13   FORMAT (14X,F10.3)
         N=JX-JN+1
