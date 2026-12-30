@@ -700,6 +700,13 @@ are given by
 With all factors equal to 1 the odd levels of Mn II and Fe II still
 improve, but the even levels of Cr II and Mn II get worse.
 
+These fits were made with a separate least-squares program, not with RCE.
+In RCE, with a `PRIOR` block and a tail, all factors equal to 1 and one
+division of the levels, the effect was mixed: the median error fell by 17%
+for Cr II odd and Fe II even, changed little in three cases, and rose by a
+third for Mn II even. Test the operators on your own case before relying
+on them.
+
 ### Corrections of the terms after a fit (`rcf tune`)
 
 A fit leaves deviations of tens to hundreds of cm-1. They spoil the mixing
