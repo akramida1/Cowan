@@ -58,6 +58,9 @@ C    number of one electron, R0 is given the value that makes the
 C    average of the interaction over all states vanish (Brillouin's
 C    theorem), instead of the zero written for them (class 11):
 C      R0(i j,i j') = 1/2 SUM_k (li k lj; 0 0 0)**2 Rk(i j,j' i).
+C    WHEN BOTH ELECTRONS STAND IN THE SAME COLUMN OF THE CONFIGURATION
+C    CARDS, RCG ITSELF REMOVES THIS AVERAGE FROM THE MATRICES OF RK
+C    (CAVE FOR ICLASS 11 IN ITS SUBROUTINE PRK), AND R0 STAYS ZERO.
 C    'BRILL' with a 0 in column 10 turns it off again.  Without the
 C    card the output is unchanged.
 C
@@ -65,7 +68,7 @@ C
       PARAMETER (KBGKS=41,KCASE=100,KM=1801,KO=20)
       PARAMETER (kco=400,KP=KCO+1)
       DIMENSION PA(KM),PB(KM),PC(KM),PD(KM),CALSQ(5)
-      COMMON/CBRILL/IBRILL
+      COMMON/CBRILL/IBRILL,ISAMEC
 C
       COMMON NLZ(4),SUBR0,SUBR,NCFG(2),MMIN,NCDES,NKK(4),L(4),
      1  M,IEXCH,IZ1,IDUM0,OVERLP,X(KM),DUMMY(KM,7)
@@ -793,7 +796,7 @@ C
       DIMENSION RR1(10,2,3),RK1(10,2,3),KK(4),WW(4),NCFGO(2),NN(4)
       EQUIVALENCE (KK(1),KA),(KK(2),KB),(KK(3),KC),(KK(4),KD),
      1            (WW(1),WA),(WW(2),WB),(WW(3),WC),(WW(4),WD)
-      COMMON/CBRILL/IBRILL
+      COMMON/CBRILL/IBRILL,ISAMEC
       CHARACTER*3 HS(4)
 C
 C
@@ -1231,6 +1234,7 @@ C
       AA=RINFKK*AA/D
 C
   980 IF (IBRILL.EQ.0.OR.ICLASS.NE.11.OR.KDMIN.NE.0) GO TO 1980
+      IF (ISAMEC.EQ.1) GO TO 1980
       IF (LA.NE.LC.OR.LB.NE.LD) GO TO 1980
       IF (HS(1).EQ.HS(2).OR.HS(3).EQ.HS(4)) GO TO 1980
       IF ((HS(1).EQ.HS(3)).EQV.(HS(2).EQ.HS(4))) GO TO 1980
@@ -1316,6 +1320,7 @@ C
       DIMENSION NORB(KP),N(25,KP),L0(25,KP),IWW(8),
      1  W(25,KP),NN(8,KCO),WW(8,KCO),LSYMB(22),
      2  LB(8,KCO),LL(8,KCO),WWO(8,KCO),LBO(8,KCO),ETOT(KCO),EE8NC(KCO)
+      COMMON/CBRILL/IBRILL,ISAMEC
 C
       COMMON NLZ(4),SUBR0,SUBR,NCFG(2),MMIN,NCDES,NKK(4),L(4),
      1  M,IEXCH,IZ1,IDUM0,OVERLP,X(KM),
@@ -2160,7 +2165,10 @@ c               write (9,*) ' G5INP: N12=', N12, ' HA=',HA,', HB=',HB,
 c    +          ', HC=',HC,', HD=',HD,', ISIG=',ISIG,', ISIGP=',ISIGP,
 c    +          ', IRHO=',IRHO,',IRHOP=',IRHOP
 C
+                ISAMEC = 0
+                IF (IRHO.EQ.IRHOP.AND.ISIG.EQ.ISIGP) ISAMEC = 1
                 CALL SLI2
+                ISAMEC = 0
 C
                 NCD1 = NCD
                 HA1 = HA

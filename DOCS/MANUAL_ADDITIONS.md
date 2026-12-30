@@ -527,21 +527,23 @@ RCG again, does.
 ## Same-series R0 integrals in RCN2: the `BRILL` card
 
 When two configurations differ only in the principal quantum number of one
-electron, such as 3d5 4p and 3d5 5p, RCN2 writes zero for the direct
-integral R0. The exchange integrals Rk of the same pair are kept, and
-their average over all states is not zero, so a spurious average coupling
-of the two configurations is left in the matrix.
+electron, such as 3d5 4s and 3d5 5s, RCN2 writes zero for the direct
+integral R0. The average of the exchange integrals Rk over all states is
+not zero, and Brillouin's theorem requires that it be removed. RCG does
+so itself (`CAVE`, `ICLASS` = 11), but only when both electrons stand in
+the same column of the configuration cards of `ING11`. When another
+configuration of the run forces them into different columns -- 3d4 4s 5s
+in this example -- a spurious average coupling is left in the matrix.
 
 A card with `BRILL` in columns 1-5 of `IN2`, before the `G5INP` card,
-gives R0 the value that makes the average coupling vanish, as Brillouin's
-theorem requires:
+gives R0 the value that makes the average coupling vanish in this second
+case, and leaves it zero in the first:
 
     R0(i j, i j') = 1/2 SUM_k (li k lj; 0 0 0)**2 Rk(i j, j' i)
 
 `BRILL` with a 0 in column 10 turns it off again. Without the card the
-output is unchanged. For Mn II this reproduces, to 0.3-2.5%, the seven
-nonzero R0 values in R. L. Kurucz's published Mn II calculation that RCN2
-otherwise gives as zero.
+output is unchanged. The R0 of this kind in R. L. Kurucz's published Mn II
+calculation are reproduced to 0.3-2.5%.
 
 ## Calculated effective operators: `RCF`
 
