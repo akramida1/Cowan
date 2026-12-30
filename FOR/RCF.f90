@@ -22,6 +22,10 @@
 !                        used by RCE in place of TAPE2E and OUTGINE; TAPEW
 !                        and INGW for RCG; and the report RCFOUT
 !     rcf all program    the three steps together
+!     rcf prior          reads ING11 and the RCEINP that RCE has just made from
+!                        an OUTGINE with Hartree-Fock parameters, and writes
+!                        RCEINP.P: every parameter free and scaled to its
+!                        expected value, with a PRIOR block
 !
 ! Every configuration gets two new parameters: W3, the terms in which only one
 ! open shell takes part, and WX, all others.  Their values are factors: 1 is
@@ -34,6 +38,9 @@
 !                            line that fits counts
 !     ORDER 2                plain second order also for a single outer electron
 !     SPLIT                  writes every excitation separately on TAPEX
+!     PRIOR 0.80 0.03 F2(dd=) for rcf prior: ratio to Hartree-Fock and its
+!                            standard deviation, for parameters named as in the
+!                            table of subroutine prior; the last line counts
 module rcfm
   implicit none
   integer, parameter :: dp=kind(1d0), km=1801, ko=20, mc=200, ks=8
@@ -741,7 +748,7 @@ contains
           end do; end do
           deallocate(ncfg,a)
        end do
-       call setnames(11,iset,nscr,0,npar,j1x,pn,nh)
+       call findset(iset); call setnames(11,iset,nscr,0,npar,j1x,pn,nh)
        ! ------------------------------------------------ sum over excitations
        write(9,'(/a,i2)') ' CONFIGURATION SET',iset
        ip=0
@@ -927,7 +934,7 @@ contains
           deallocate(ncfg,yid,a)
        end do
        allocate(pn2(npar2)); call putpar(pn,pn2,'W3        ','WX        ')
-       rewind(11); if(iset==2) call skiptext(nh)
+       call findset(iset)
        do i=1,3+j1x/7; read(11,'(a)') line; write(21,'(a)') trim(line); end do
        read(11,'(7a10)') pn; write(21,'(7a10)') pn2
        do nj=1,nscr; do i=1,2*((nls(nj)+6)/7); read(11,'(a)') line; write(21,'(a)') trim(line); end do; end do
@@ -957,6 +964,7 @@ contains
             nsc=nsc+1; if(nsc>100) call fail('too many SCALE lines in RCFIN')
             q=adjustl(q(7:)); read(q,*,iostat=ios) scv(nsc); if(ios/=0) call fail('SCALE line of RCFIN: '//q)
             scn(nsc)=adjustl(q(index(q,' '):))
+         else if(q(1:6)=='PRIOR ') then; cycle
          else; call fail('unknown line in RCFIN: '//q)
          end if
       end do
@@ -1102,13 +1110,116 @@ contains
       read(12) a1,a2,a3,a4
       do i=1,a2; do j=1,2+a3-a4+1; read(12); end do; end do
     end subroutine
-    subroutine skiptext(nh)
-      integer, intent(in) :: nh
+    subroutine findset(n)
+      ! position OUTGINE at the first line of set n, past the tables for a plot of
+      ! the spectrum that RCG may put first
+      integer, intent(in) :: n
       character(80) :: t
-      integer :: k
-      k=0                                      ! the first set ends with a line -1
-      do while(k==0); read(11,'(a)') t; if(t=='   -1') k=1; end do
+      integer :: k,q(7),e
+      rewind(11); k=0
+      do
+         read(11,'(a)',iostat=e) t; if(e/=0) call fail('configuration set missing in OUTGINE')
+         read(t(1:35),'(7i5)',iostat=e) q
+         if(e==0.and.t(5:5)/=' '.and.t(6:35)/=' ') k=k+1
+         if(e==0.and.t(5:5)/=' '.and.t(6:35)/=' ') read(11,'(a)') t   ! second line of the header
+         if(k==n) exit
+      end do
+      backspace(11); backspace(11)
     end subroutine
+  end subroutine
+  subroutine prior
+    ! expected values of the parameters for RCE.  The ratios to Hartree-Fock are
+    ! medians over the fits of Cr II, Mn II and Fe II by R. L. Kurucz, and the
+    ! standard deviations their scatter, not less than 0.03.  They are good for
+    ! 3d ions.  In a name, l and l' are the shells and = marks two electrons of
+    ! one subshell; MIX are the configuration-interaction parameters.  EAV gets the
+    ! standard deviation 4000 cm-1; ALPHA, BETA and T are values in 1000 cm-1.
+    ! T1, T2, W3 and WX and parameters equal to zero stay as they are
+    integer, parameter :: nt=24
+    character(8) :: tn(nt+100)
+    real(dp) :: tr(nt+100),ts(nt+100),unit,h,x,sg,shr(2)
+    integer :: nset,nc(2),ls(ks,mc),occ(ks,mc),i,j,k,ios,kset,ic,lf,np,n,nl
+    character(18) :: name(mc)
+    character(400) :: q
+    character(8) :: cl
+    character(1) :: a
+    character(8), parameter :: abs3(3)=[character(8) :: 'ALPHA','BETA','T']   ! given in 1000 cm-1
+    character(80), allocatable :: card(:)
+    logical :: par
+    tn(:nt)=[character(8) :: 'EAV','ALPHA','BETA','ZETA(d)','ZETA(p)','F2(dd=)','F4(dd=)','F2(pp=)', &
+         'F2(dd)','F4(dd)','G0(dd)','G2(dd)','G4(dd)','F2(dp)','G1(dp)','G3(dp)','G2(ds)','G0(ss)', &
+         'G1(sp)','G2(sd)','ZETA','OTHER','MIX','T']
+    tr(:nt)=[1d0,.045d0,.45d0,1d0,1.35d0,.81d0,.81d0,.78d0,.97d0,1.02d0,1.02d0,1.05d0,1.05d0,.90d0,.89d0, &
+         .75d0,.80d0,.92d0,.69d0,.80d0,1d0,.85d0,.80d0,-.004d0]
+    ts(:nt)=[4d0,.02d0,.40d0,.03d0,.07d0,.03d0,.03d0,.03d0,.05d0,.05d0,.05d0,.05d0,.05d0,.08d0,.04d0, &
+         .20d0,.05d0,.03d0,.03d0,.05d0,.10d0,.12d0,.10d0,.003d0]
+    n=nt; shr=[.15d0,.06d0]
+    open(14,file='RCFIN',status='old',iostat=ios)
+    if(ios==0) then
+       do
+          read(14,'(a)',iostat=ios) q; if(ios/=0) exit
+          q=adjustl(q); if(q(1:6)/='PRIOR ') cycle
+          n=n+1; if(n>nt+100) call fail('too many PRIOR lines in RCFIN')
+          read(q(7:),*,iostat=ios) tr(n),ts(n),tn(n); if(ios/=0) call fail('PRIOR line of RCFIN: '//trim(q))
+       end do
+       close(14)
+    end if
+    call readcards(nset,nc,ls,occ,name)
+    open(10,file='ING11',status='old'); read(10,'(a)') q; close(10)
+    read(q(51:60),*,iostat=ios) unit; if(ios/=0.or.unit<=0d0) unit=1000d0
+    open(11,file='RCEINP',status='old',iostat=ios); if(ios/=0) call fail('no RCEINP')
+    open(12,file='RCEINP.P'); par=.false.; kset=0; allocate(card(20000)); np=0; nl=0; ic=0
+    do
+       read(11,'(a)',iostat=ios) q
+       if(par.and.(ios/=0.or.q(:10)==' '.or.index('0123456789',q(5:5))>0.and.q(1:4)==' ')) then
+          write(12,'(a)') ' PRIOR                      4.000'
+          do i=1,np; write(12,'(a)') trim(card(i)); end do
+          write(12,'(a,f14.6)') ' SHARED A       ',shr(1); write(12,'(a,f14.6)') ' SHARED B       ',shr(2); write(12,'(a)') ' '
+          par=.false.
+       end if
+       if(ios/=0) exit
+       if(index(q,'PARAMETER FLAG')>0) then
+          par=.true.; kset=kset+1; np=0; nl=0; if(kset>nset) call fail('RCEINP and ING11 do not agree')
+          ic=0; if(kset==2) ic=nc(1)
+          write(12,'(a)') trim(q); cycle
+       end if
+       if(index(q,'PRIOR')==2) call fail('RCEINP already has a PRIOR block')
+       if(.not.par) then; write(12,'(a)') trim(q); cycle; end if
+       nl=nl+1; read(q(11:43),'(i5,2f14.4)',iostat=ios) lf,h,x; if(ios/=0) call fail('parameter card of RCEINP: '//trim(q))
+       if(q(1:3)=='EAV') ic=ic+1
+       a=' '; cl=q(:8)
+       if(q(1:3)=='EAV') then; cl='EAV'
+       else if(q(44:80)/=' ') then; cl='MIX'; a='A'
+       else if(q(1:2)=='T(') then; cl='T'
+       else if(q(1:5)=='ZETA ') then; read(q(6:6),'(i1)') i; cl='ZETA('//low(ls(i,ic))//')'
+       else if(index('FG',q(1:1))>0.and.q(3:3)=='(') then
+          read(q(4:5),'(2i1)') i,j; cl=q(1:3)//low(ls(i,ic))//low(ls(j,ic))//')'
+          if(i==j) then; cl(6:7)='=)'; if(occ(i,ic)>2) a='B'; end if
+       end if
+       if(cl(1:2)=='W3'.or.cl(1:2)=='WX'.or.cl(1:2)=='T1'.or.cl(1:2)=='T2'.or.(h==0d0.and..not.any(cl==abs3).and.cl/='EAV')) then
+          write(12,'(a10,i5,a)') q(:10),-100,trim(q(16:)); cycle    ! stays as it is
+       end if
+       k=0
+       do i=1,n; if(tn(i)==cl) k=i; end do
+       if(k==0) then
+          do i=1,n
+             if(cl(1:4)=='ZETA'.and.tn(i)=='ZETA'.or.cl(1:4)/='ZETA'.and.tn(i)=='OTHER') k=i
+          end do
+       end if
+       x=h*tr(k); sg=max(abs(x)*ts(k),5d0/unit)
+       if(cl=='EAV') then; x=h; sg=ts(k)*1000d0/unit; end if
+       if(any(cl==abs3)) then; x=tr(k)*1000d0/unit; sg=ts(k)*1000d0/unit; end if
+       write(12,'(a10,i5,f14.6,a)') q(:10),-99,x,trim(q(30:))
+       np=np+1; if(np>size(card)) call fail('too many parameters')
+       write(card(np),'(i5,1x,a10,2f14.6,1x,a1)') nl,q(:10),x,sg,a
+    end do
+    if(kset==0) call fail('no parameters in RCEINP')
+    write(*,'(a)') ' RCF: RCEINP.P WRITTEN'
+  contains
+    character(1) function low(l)
+      integer, intent(in) :: l
+      low=achar(iachar(lsym(l+1:l+1))+32)
+    end function
   end subroutine
   integer function sum1(npj,ic)
     integer, intent(in) :: npj(:,:),ic
@@ -1162,7 +1273,8 @@ program rcf
   case('decks'); call decks(nd)
   case('run'); call runrcg(trim(prog))
   case('fold'); call fold
+  case('prior'); call prior
   case('all'); call decks(nd); call runrcg(trim(prog)); call fold
-  case default; write(*,'(a)') ' USAGE: rcf decks | rcf run rcgprogram | rcf fold | rcf all rcgprogram'
+  case default; write(*,'(a)') ' USAGE: rcf decks | rcf run rcgprogram | rcf fold | rcf all rcgprogram | rcf prior'
   end select
 end program

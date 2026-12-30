@@ -7,7 +7,9 @@ parameters with a common relative error and no error of their own keep their
 ratio.
 """
 
+import os
 import re
+import subprocess
 
 import pytest
 
@@ -97,3 +99,24 @@ def test_the_block_is_written_back(rce, tape2e, tmp_path):
 def test_a_wrong_card_stops(rce, tape2e, tmp_path, card):
     got = run(rce, tape2e, tmp_path / 'bad', prior([card]))
     assert 'BAD PRIOR CARD' in got.message
+
+
+def test_rcf_writes_the_block(rce, tape2e, tmp_path):
+    """`rcf prior` on the deck of U90, whose parameters are taken for HF."""
+    rcf = os.path.join(os.environ.get('COWAN_BIN', ''), 'RCF')
+    if 'COWAN_BIN' not in os.environ:
+        pytest.skip('COWAN_BIN does not name a folder of new builds')
+    (tmp_path / 'RCEINP').write_bytes(deck())
+    (tmp_path / 'ING11').write_bytes((tape2e.parent / 'ING11').read_bytes())
+    (tmp_path / 'RCFIN').write_text('PRIOR 0.5 0.1 F2(pp=)\n')
+    subprocess.run([rcf, 'prior'], cwd=tmp_path, check=True)
+    text = (tmp_path / 'RCEINP.P').read_text()
+    assert text.count(' PRIOR ') == 2                    # both parities
+    line = next(x for x in text.splitlines() if x[6:16] == 'F2(33)    ')
+    assert float(line[16:30]) == pytest.approx(1591.62 / 2)
+    assert float(line[30:44]) == pytest.approx(1591.62 / 20, rel=1e-4)
+    # RCE reads what RCF wrote
+    got = run(rce, tape2e, tmp_path / 'fit',
+              (tmp_path / 'RCEINP.P').read_bytes())
+    assert 'EFFECTIVE NUMBER OF PARAMETERS' in got.oute
+    assert avdevs(got.oute)[0]

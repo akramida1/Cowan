@@ -401,6 +401,25 @@ and the effective number of parameters in every cycle: a parameter that
 the prior determines alone counts as zero, one that the levels determine
 alone as one.
 
+**Making the block.** `rcf prior`, run after the first pass of RCE, that
+is with `ING11` and an `RCEINP` that still holds Hartree-Fock values,
+writes `RCEINP.P`: all parameters free, set to their expected values, with
+a `PRIOR` block and a tail of 4. The built-in ratios to Hartree-Fock are
+medians over R. L. Kurucz's fits of Cr II, Mn II and Fe II, and the
+standard deviations are their scatter. They are nearly the same in the
+three ions, for example 0.80, 0.80 and 0.82 for F2 of the 3d shell.
+They hold for 3d ions; for others give your own, one line of `RCFIN`
+each, for example
+
+    PRIOR 0.75 0.03 F2(ff=)
+
+with the ratio, its standard deviation as a fraction, and the class of the
+parameter: the shells of its two electrons by letter, `=` when they are in
+the same subshell. The other classes are `ZETA(d)`, `EAV`, `MIX` (all CI
+parameters), `ALPHA`, `BETA` and `T` (values in 1000 cm-1, not ratios) and
+`ZETA` and `OTHER` for whatever has no line of its own. Then mark the
+known levels in `RCEINP.P`, rename it to `RCEINP` and fit.
+
 Things to know:
 
 - The parameter must be free: flag 0 or -99. With 0 RCE does not let a
