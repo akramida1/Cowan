@@ -542,3 +542,85 @@ theorem requires:
 output is unchanged. For Mn II this reproduces, to 0.3-2.5%, the seven
 nonzero R0 values in R. L. Kurucz's published Mn II calculation that RCN2
 otherwise gives as zero.
+
+## Calculated effective operators: `RCF`
+
+A fit of a few configurations leaves out all the others. Their main
+effect is absorbed by the fitted F, G, alpha and beta, but a part of it
+has no parameter to go to: in 3d5 4p, for example, operators that act on
+two 3d electrons and the 4p electron together. `RCF` (`FOR/RCF.f90`)
+calculates these operators by second-order perturbation theory, from the
+orbitals of RCN and without adjustable numbers. RCG and RCE can then use
+them.
+
+How to use it, after RCN, RCN2 and RCG have run in a directory (`NOCSET`
+greater than zero, so that `TAPE2E` and `OUTGINE` exist; `IABG` = 2
+recommended):
+
+    RCF all <path of rcg11kd>
+
+This writes
+
+| File | Contents |
+|---|---|
+| `RCFOUT` | Report: size of the operators, the shifts of F, G, alpha, ... that the same sums contain, and the effect of every kind of excitation |
+| `TAPE2E.W`, `OUTGINE.W` | `TAPE2E` and `OUTGINE` with two more parameters per configuration, `W3` (terms with one open subshell) and `WX` (all others). Give them to RCE under the usual names |
+| `TAPEW`, `INGW` | The operators and their factors, for RCG |
+| `VLIST`, `VRUN/` | The list of excitations, and the RCG run that gives their angular parts |
+
+- **RCE.** `W3` and `WX` enter with the value 1 and the flag -100
+  (fixed). To fit a common factor, give them the flag of a linked group,
+  such as -9, like any other parameters.
+- **RCG.** Put 21 in columns 91-92 of the control card of `ING11`
+  (field `LSONLY`, columns 85-92). RCG then adds the operators to the
+  energy matrices, with the factors in `INGW`, and the wavefunctions,
+  gf values and lifetimes include them. RCG stops if `TAPEW` does not
+  belong to the configurations of the run. The value 20 in the same
+  field is used by RCF itself: RCG writes the Coulomb matrices in LS
+  coupling to `TAPEV` and stops.
+- **Steps.** `RCF decks`, `RCF run <path>` and `RCF fold` do the three
+  parts of `RCF all` one at a time; after a change of `RCFIN` only the
+  last is needed.
+
+The optional file `RCFIN` changes the calculation:
+
+| Line | Meaning |
+|---|---|
+| `SCALE 0.6` | factor of all excitations |
+| `SCALE 1.1 3d -> s` | factor of one kind, named as in `RCFOUT`, but with `o` for the outermost open subshell; the last line that fits counts |
+| `ORDER 2` | plain second order. Normally the interaction of a virtual orbital with the other electrons is included to all orders when the single outermost electron is excited |
+| `SPLIT` | writes every excitation separately on `TAPEX` |
+
+Configurations that are already in the run are left out of the sums. If
+an excitation is marked `ADD THIS CONFIGURATION TO THE RUN` in `RCFOUT`,
+its nearest state is too close for perturbation theory, and it belongs
+in `IN36`.
+
+**How well it works.** The test was made on Cr II, Mn II and Fe II, with
+levels hidden from the fit (every term hidden once, four different
+divisions). The factors of the excitations for each ion were taken from
+the two *other* ions. Median error of the hidden levels, in cm-1:
+
+| | without | with | operators with reversed sign |
+|---|---|---|---|
+| Cr II odd | 69 | 54 | 95 |
+| Mn II odd | 71 | 51 | 110 |
+| Fe II odd | 49 | 32 | 68 |
+| Cr II even | 59 | 57 | 70 |
+| Mn II even | 39 | 36 | 46 |
+| Fe II even | 39 | 37 | 44 |
+
+The gains for the odd levels are significant; those for the even levels
+are small. The factors agree among the three ions. Those well determined
+are given by
+
+    SCALE 0.5
+    SCALE 0.55 3d -> d
+    SCALE 1.1 3d -> s
+    SCALE 0.45 4s -> d
+    SCALE 0.9 o -> f
+    SCALE 0.6 o -> p
+    SCALE 0.2 o -> d
+
+With all factors equal to 1 the odd levels of Mn II and Fe II still
+improve, but the even levels of Cr II and Mn II get worse.

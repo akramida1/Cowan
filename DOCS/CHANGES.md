@@ -7,6 +7,13 @@
 Changes since version 26.2.2 of November 10, 2026, not yet released. The
 next release is planned as 26.3.
 
+- **New program `RCF`: calculated effective operators.** The effect of
+  configurations that are not in the run, calculated from the RCN
+  orbitals by perturbation theory, as two new parameters per
+  configuration for RCE and as an addition to the energy matrices of
+  RCG. RCG has two new values, 20 and 21, of the field in columns 85-92
+  of its control card. Without them its results are unchanged. See
+  [MANUAL_ADDITIONS.md](MANUAL_ADDITIONS.md#calculated-effective-operators-rcf).
 - **Documentation corrected: `update_IDEN`.** Since 26.2.1 it has given
   each calculated level the root-mean-square of E_fixed - E_calc over
   the fixed levels of its own configuration, and applied `--ucalc` only

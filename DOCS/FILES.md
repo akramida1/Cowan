@@ -213,6 +213,8 @@
                         package uses, as named PARAMETERs, at CODATA
                         2022. See "The fundamental constants" in
                         DOCS/CHANGES.md.
+        RCF.f90       - Calculated effective operators for RCG and RCE.
+                        Free-form Fortran; see MANUAL_ADDITIONS.md.
         RCE20KD.F
         RCE20KD_PAR.F - Include file for RCE20KD.F (array dimensions)
         LSJJCOM.F     | Include files for the true jj coupling
