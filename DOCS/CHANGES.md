@@ -7,6 +7,26 @@
 Changes since version 26.2.2 of November 10, 2026, not yet released. The
 next release is planned as 26.3.
 
+- **RCE: prior knowledge of the parameters.** A `PRIOR` block in
+  `RCEINP` gives an expected value and a standard deviation for any
+  parameter, and common relative errors for groups of them. All
+  parameters can then be free, even with fewer levels than parameters.
+  Deviating levels can be given less weight. Without the block nothing
+  changes. See
+  [MANUAL_ADDITIONS.md](MANUAL_ADDITIONS.md#prior-knowledge-of-the-parameters-in-an-rce-fit).
+- **`rcf prior`** writes the `PRIOR` block from the Hartree-Fock values.
+- **`rcf tune`** corrects the terms after a fit, so that the last run of RCG
+  has the measured levels and their mixing. See
+  [MANUAL_ADDITIONS.md](MANUAL_ADDITIONS.md#corrections-of-the-terms-after-a-fit-rcf-tune).
+- **RCE no longer stops when an energy overflows its field** in a diverging
+  fit; such levels are sorted last.
+- **New program `RCF`: calculated effective operators.** The effect of
+  configurations that are not in the run, calculated from the RCN
+  orbitals by perturbation theory, as two new parameters per
+  configuration for RCE and as an addition to the energy matrices of
+  RCG. RCG has two new values, 20 and 21, of the field in columns 85-92
+  of its control card. Without them its results are unchanged. See
+  [MANUAL_ADDITIONS.md](MANUAL_ADDITIONS.md#calculated-effective-operators-rcf).
 - **Documentation corrected: `update_IDEN`.** Since 26.2.1 it has given
   each calculated level the root-mean-square of E_fixed - E_calc over
   the fixed levels of its own configuration, and applied `--ucalc` only

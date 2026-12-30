@@ -213,12 +213,16 @@
                         package uses, as named PARAMETERs, at CODATA
                         2022. See "The fundamental constants" in
                         DOCS/CHANGES.md.
+        RCF.f90       - Calculated effective operators for RCG and RCE.
+                        Free-form Fortran; see MANUAL_ADDITIONS.md.
         RCE20KD.F
         RCE20KD_PAR.F - Include file for RCE20KD.F (array dimensions)
         LSJJCOM.F     | Include files for the true jj coupling
         LSJJID.F      | added to RCG and RCE in 2026
         LSJJPAR.F     |
         RCEJJ2E.F     - Include file for RCE20KD.F, true jj coupling
+        RCEPRI.F      - Include file for RCE20KD.F: the state of the
+                        PRIOR cards
         RCEREL.F      - Include file for RCE20KD.F: the state of the
                         relative-energy groups (see DOCS/MANUAL_ADDITIONS.md).
         LSJJ/         - The record of the LS -> jj derivation: the

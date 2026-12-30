@@ -452,6 +452,7 @@ c
      1  EIONRY
 C     A. Kramida 2026: IJJROT is the true-jj switch set from KCPLD(8);
 C     the rest is filled by CAFCDOLP and read by LSJJRT.
+      COMMON/ADDWBK/IADDW
       COMMON/LSJJBK/IJJROT,IJJU,IBSJJ(KNSJK),NBKJJ(KS,KNSJK)
       INCLUDE 'LSJJID.F'
       DIMENSION CFP1(KLS1,KLS1)
@@ -864,6 +865,11 @@ c 79-80  I2       ICTBCD                  blank
 c 81-82  I2       ISENIOR                 blank; see label 100 below
 c 83-84  I2       IPGEN                   blank; 1 or 2 prints the
 c                 genealogy of the basis states, see label 100 below
+c 85-92  I8       LSONLY                  blank; 20 stops after the
+c                 Coulomb matrices in LS coupling and appends them to
+c                 the file TAPEV; see SUBROUTINE WRLSM.  21 adds the
+c                 effective operators of program RCF (files TAPEW and
+c                 INGW) to the energy matrices; see SUBROUTINE ADDW
 c
 C
 C        Alex K 10/27/02: Read stars in NSCONF as characters.
@@ -896,10 +902,12 @@ C     See SUBROUTINE GENPRT.
      2  IABG,IV,CHNLS,NLT11,NEVMAX,
      3  KCPLD,IELPUN,SJNK(1),SJXK(1),SJNK(2),SJXK(2),IMAG,IQUAD,UENINP,
      4  DMIN,ILNCUV,IPLEV,ICPC,ICFC,IDIP, IENGYD,ISPECC,
-     5  IW6,IPCT,INWOL,IQS,ICTBCD, ISENIOR, IPGEN, IDUM, CHCONFS
+     5  IW6,IPCT,INWOL,IQS,ICTBCD, ISENIOR, IPGEN, LSONLY, CHCONFS
    10 FORMAT (I5,I1,2I2,I1,A4,I1,A4,2I1,A3,I2,I3,
      1  9I1,I1,4F2.1,2I1,F10.5,   E5.1,5I1, 2I1,   2I2, 2I1, I2,
      2  2I2, I8, A12)
+      IADDW=0
+      IF (LSONLY.EQ.21) IADDW=1
       ICTBSD=0
 c
       IF (CHCONF1(1:2) .EQ. '**' .OR. CHCONF1(3:4) .EQ. '**'
@@ -1212,6 +1220,14 @@ C         CALL OVERLAY(2HG9,5,0)
         ENDDO
         ICPTR=ICPTR+1
         NOICWR=NOICWR+1
+        IF (LSONLY.EQ.20) THEN
+          CALL WRLSM
+          IF (K.EQ.1.AND.NSCONF(1,2).GT.0) THEN
+            K=2
+            GO TO 400
+          ENDIF
+          GO TO 100
+        ENDIF
 C       CALL OVERLAY(2HG9,6,0)
 C            WRITE (6,2468) NOICWR,NOICMUP
 C2468   FORMAT (' NOICWR,NOICMUP=',I5,2X,2I5)
@@ -4681,6 +4697,121 @@ c      SK3=50.D0*PSCRS(M,NOSUBC)
       RETURN
       END
 C     OVERLAY(G9,4,0)
+      SUBROUTINE ADDW(K,NN,C,CT4)
+C
+C          ADD THE EFFECTIVE OPERATORS CALCULATED BY PROGRAM RCF TO THE
+C          LOWER TRIANGLE OF THE ENERGY MATRIX C.  TAPEW HOLDS TWO
+C          MATRICES (W3, WX) FOR EVERY CONFIGURATION, IN 1000 CM-1; INGW
+C          HOLDS THEIR FACTORS.  BOTH FILES BELONG TO ONE SET OF
+C          CONFIGURATIONS, AND THE RUN STOPS IF THEY DO NOT FIT.
+C
+      INCLUDE 'rcgpar.f'
+      DIMENSION C(KMX,KMX),CT4(KMX,KMX)
+      PARAMETER (MCW=200)
+      DIMENSION FW(2,MCW,2)
+      CHARACTER*80 LINE
+      SAVE FW
+C
+      IF (NN.EQ.1) THEN
+        IF (K.EQ.1) THEN
+          CLOSE(45)
+          OPEN(45,FILE='TAPEW',STATUS='OLD',FORM='UNFORMATTED',ERR=900)
+          OPEN(46,FILE='INGW',STATUS='OLD',ERR=900)
+          DO I=1,MCW
+            DO J=1,2
+              FW(1,I,J)=0.D0
+              FW(2,I,J)=0.D0
+            ENDDO
+          ENDDO
+          READ (46,'(A)',END=910) LINE
+   10     READ (46,'(A)',END=20) LINE
+          IF (LINE.EQ.' ') GO TO 10
+          READ (LINE,'(2I5,2F10.4)',ERR=910) J,I,E1,E2
+          IF (J.LT.1.OR.J.GT.2.OR.I.LT.1.OR.I.GT.MCW) GO TO 910
+          FW(1,I,J)=E1
+          FW(2,I,J)=E2
+          GO TO 10
+   20     CLOSE(46)
+        ENDIF
+        READ (45,ERR=910,END=910) K1,N1,J1
+        IF (K1.NE.K.OR.N1.NE.NSCRJ8.OR.J1.NE.J1X) GO TO 910
+        WRITE (IW,30) K,(I,FW(1,I,K),FW(2,I,K),I=1,J1X)
+   30   FORMAT (//' EFFECTIVE OPERATORS OF RCF ADDED, PARITY',I2,
+     1    ':  CONF, FACTORS OF W3, WX'/(4(I6,2F9.4)))
+      ENDIF
+      READ (45,ERR=910,END=910) SJ,M
+      IF (DABS(SJ-SCRJ8).GT.0.1D0.OR.M.NE.NLS) GO TO 910
+      DO I=1,J1X
+        DO J=1,2
+          CALL UNPK1(45,NLS,NLS,CT4,KMX,KMX,0,NLS*NLS)
+          F=FW(J,I,K)*1000.D0/UENRGY
+          IF (F.NE.0.D0) THEN
+            DO LP=1,NLS
+              DO L=LP,NLS
+                C(L,LP)=C(L,LP)+F*CT4(L,LP)
+              ENDDO
+            ENDDO
+          ENDIF
+        ENDDO
+      ENDDO
+      RETURN
+  900 WRITE (*,*) 'ADDW: FILES TAPEW AND INGW OF PROGRAM RCF NOT FOUND'
+      STOP '(ADDW: NO TAPEW)'
+  910 WRITE (*,*) 'ADDW: TAPEW OR INGW DOES NOT FIT THIS RUN'
+      STOP '(ADDW: WRONG TAPEW)'
+      END
+      SUBROUTINE WRLSM
+C
+C     MATRICES OF THE COULOMB PARAMETERS IN LS COUPLING, FOR PROGRAM RCF.
+C     ALL OF THEM ARE DIAGONAL IN L AND S AND INDEPENDENT OF J, SO THEY
+C     ARE COMPLETE AS SOON AS PFGD AND PRK HAVE FINISHED, BEFORE CALCFC
+C     EXPANDS THEM INTO J BLOCKS (NEARLY ALL THE TIME OF A LARGE RUN).
+C     WRITTEN TO TAPEV, FOR EVERY RUN ONE AFTER THE OTHER:
+C       NUMBER OF CONFIGURATIONS, NUMBER OF LS BLOCKS,
+C         (SIZE, CONFIGURATION, L, S) OF EACH BLOCK
+C       THEN THE RECORDS OF UNIT 20 WITH KPAR.LE.0 (F, G, ALPHA... AND
+C       R(K) MATRICES), AS WRITTEN BY PFGD AND PRK
+C       AND A RECORD WITH NPAR=-7
+C
+      INCLUDE 'rcgpar.f'
+      COMMON/C2/LL(KS),NI(KS),FLL(KS),MULT(KLS2,KS),LBCD(KLS2,KS),
+     1  IALF(KLS2,KS),FL(KLS2,KS),S(KLS2,KS),NTRMK(KLSC),FLLRHOP,FLLSIGP
+      COMMON/EE1/NALSP(KLSC,KS),PSCRL(KLSC,KS),PSCRS(KLSC,KS),
+     1  NCFGP(KLSC),NJK(KJK,KS),NCFGJP(KJP,KS),MULS1(KLSC),MULS4(KLSC),
+     2  LHS1(KLSC),LHS4(KLSC)
+      CHARACTER*8 AA
+      CHARACTER*4 LBCD,LHS1,LHS4
+      REAL*8, ALLOCATABLE :: PV(:)
+      INTEGER, ALLOCATABLE :: MB(:)
+      LOGICAL ISOPEN
+      INQUIRE(44,OPENED=ISOPEN)
+      IF (.NOT.ISOPEN) OPEN(44,FILE='TAPEV',STATUS='REPLACE',
+     1  FORM='UNFORMATTED')
+      ALLOCATE (MB(NDIFFT))
+      M=0
+      DO I=1,NDIFFT
+        M=M+NTRMK(I)
+        MB(I)=M
+      ENDDO
+      WRITE (44) NSCONF(2,KK),NDIFFT,(NTRMK(I),NCFGP(MB(I)),
+     1  PSCRL(MB(I),NOSUBC),PSCRS(MB(I),NOSUBC),I=1,NDIFFT)
+      REWIND 20
+   10 READ (20) NP1,KP1,K1,I1,J1,AA,CAVE,J2,NOPC
+      IF (NP1.NE.-7.AND.KP1.GT.0) GO TO 10
+      IF (NP1.EQ.-7) NOPC=1
+      ALLOCATE (PV(NOPC))
+      PV=0.D0
+      IF (NP1.NE.-7) THEN
+        BACKSPACE 20
+        READ (20) NP1,KP1,K1,I1,J1,AA,CAVE,J2,NOPC,(PV(I),I=1,NOPC)
+      ENDIF
+      WRITE (44) NP1,KP1,K1,I1,J1,AA,CAVE,J2,NOPC,(PV(I),I=1,NOPC)
+      DEALLOCATE (PV)
+      IF (NP1.NE.-7) GO TO 10
+      DEALLOCATE (MB)
+      REWIND 20
+      RETURN
+      END
       SUBROUTINE PFGD
 C
 C          CALC PRELIMINARY SINGLE-CONFIGURATION MATRIX ELEMENTS
@@ -11070,6 +11201,7 @@ C          READ PARAMETER VALUES, CALC ENERGY MATRICES, AND DIAGONALIZE
 C
       INCLUDE 'rcgpar.f'
       INCLUDE 'fundconst.f'
+      COMMON/ADDWBK/IADDW
       COMMON/MAGEE/NMULT,NDUM,NEXP(KMX),SUMS(KMULT),
      1  IALS(KMULT,KS,2),SL(KMULT,KS,2),SS(KMULT,KS,2),NEXPED(KMULT,2),
      2  ETRM(KMULT,2)
@@ -11460,7 +11592,8 @@ c9221     format(' reading, IPAR=',I5)
   222     CONTINUE
         ENDDO
 c       write (*,*) 'Done cycle 222, ICPTR=',ICPTR
-  225   DO L=1,NLS       ! Fill upper right triangle by mirrowing the lower left one
+  225   IF (IADDW.EQ.1) CALL ADDW(K,NN,C,CT4)
+        DO L=1,NLS       ! Fill upper right triangle by mirrowing the lower left one
           DO LP=1,L
             C(LP,L)=C(L,LP)
           ENDDO

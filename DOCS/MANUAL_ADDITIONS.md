@@ -362,6 +362,79 @@ configurations with different cores.
 The same structure (1-5) follows for the second parity, if there is one.
 
 
+## Prior knowledge of the parameters in an RCE fit
+
+With many configurations there are more parameters than the known levels
+can determine. The usual remedies, fixing parameters or linking them in
+groups, treat a parameter as known exactly or not at all. A `PRIOR` block
+in `RCEINP` states instead what is expected of each parameter and how
+well: for example, that F2 of an open 3d shell is 0.81 +- 0.03 times its
+Hartree-Fock value. The levels then change a parameter as far as they
+have something to say about it.
+
+The block follows the parameter cards of a parity section, ahead of the
+relative-energy groups:
+
+	 PRIOR                     4.0
+	    3 F2(11)         59.740000      1.800000 B
+	    4 F4(11)         36.660000      1.100000 B
+	    9 EAV d54d       76.300000      4.000000
+	 SHARED B              .060000
+
+| Card | Columns | Meaning |
+|---|---|---|
+| header | 1-6 | ` PRIOR` |
+| | 7-20 | the level error; blank: the `STDEV` of the previous cycle, which is not allowed to grow |
+| | 21-34 | tail: number of level errors at which a deviating level has lost half its weight; blank: all levels weigh the same |
+| parameter | 1-5 | number of the parameter, counted from 1 in this section |
+| | 7-16 | its name, as on the parameter card; it is checked |
+| | 17-30 | expected value |
+| | 31-44 | standard deviation of the expected value |
+| | 46 | a letter A-Z, or blank |
+| shared | 1-9 | ` SHARED ` and the letter |
+| | 17-30 | common relative error of all parameters with that letter, as a fraction |
+
+A blank line ends the block. Numbers need a decimal point in the header
+only. Energies are in the unit of the deck. RCE writes the block to
+`RCEOUT`, with the expected values unchanged, and prints the level error
+and the effective number of parameters in every cycle: a parameter that
+the prior determines alone counts as zero, one that the levels determine
+alone as one.
+
+**Making the block.** `rcf prior`, run after the first pass of RCE, that
+is with `ING11` and an `RCEINP` that still holds Hartree-Fock values,
+writes `RCEINP.P`: all parameters free, set to their expected values, with
+a `PRIOR` block and a tail of 4. The built-in ratios to Hartree-Fock are
+medians over R. L. Kurucz's fits of Cr II, Mn II and Fe II, and the
+standard deviations are their scatter. They are nearly the same in the
+three ions, for example 0.80, 0.80 and 0.82 for F2 of the 3d shell.
+They hold for 3d ions; for others give your own, one line of `RCFIN`
+each, for example
+
+    PRIOR 0.75 0.03 F2(ff=)
+
+with the ratio, its standard deviation as a fraction, and the class of the
+parameter: the shells of its two electrons by letter, `=` when they are in
+the same subshell. The other classes are `ZETA(d)`, `EAV`, `MIX` (all CI
+parameters), `ALPHA`, `BETA` and `T` (values in 1000 cm-1, not ratios) and
+`ZETA` and `OTHER` for whatever has no line of its own. Then mark the
+known levels in `RCEINP.P`, rename it to `RCEINP` and fit.
+
+Things to know:
+
+- The parameter must be free: flag 0 or -99. With 0 RCE does not let a
+  parameter change its sign and moves a negative one to a small positive
+  value, so -99 is the right flag for CI parameters. Fixed parameters
+  (100) are not affected by a prior card. In a linked group the prior acts
+  on the common factor.
+- With a tail, the level error is 1.4826 times the median deviation, not
+  `STDEV`, so that a few wrongly assigned levels do not set it.
+- Without the block the results of RCE are unchanged.
+- In configurations with two s shells, such as 3d(n)4s and 3d(n)5s, use
+  the `BRILL` card of RCN2 and leave its R0 at the calculated value.
+- An unconstrained fit can diverge when many parameters are free or linked
+  and few levels are known. In our tests with the block none did.
+
 ## Relative-energy groups in an RCE fit
 
 An experimental level list is not one measurement. A compilation carries
@@ -524,3 +597,135 @@ Eav above 99999.99 only to 0.1). `rce --ground` shifts only
 `update11` of a fit, which carries the shifted Eav into `ING11` and runs
 RCG again, does.
 
+## Same-series R0 integrals in RCN2: the `BRILL` card
+
+When two configurations differ only in the principal quantum number of one
+electron, such as 3d5 4s and 3d5 5s, RCN2 writes zero for the direct
+integral R0. The average of the exchange integrals Rk over all states is
+not zero, and Brillouin's theorem requires that it be removed. RCG does
+so itself (`CAVE`, `ICLASS` = 11), but only when both electrons stand in
+the same column of the configuration cards of `ING11`. When another
+configuration of the run forces them into different columns -- 3d4 4s 5s
+in this example -- a spurious average coupling is left in the matrix.
+
+A card with `BRILL` in columns 1-5 of `IN2`, before the `G5INP` card,
+gives R0 the value that makes the average coupling vanish in this second
+case, and leaves it zero in the first:
+
+    R0(i j, i j') = 1/2 SUM_k (li k lj; 0 0 0)**2 Rk(i j, j' i)
+
+`BRILL` with a 0 in column 10 turns it off again. Without the card the
+output is unchanged. The R0 of this kind in R. L. Kurucz's published Mn II
+calculation are reproduced to 0.3-2.5%.
+
+## Calculated effective operators: `RCF`
+
+A fit of a few configurations leaves out all the others. Their main
+effect is absorbed by the fitted F, G, alpha and beta, but a part of it
+has no parameter to go to: in 3d5 4p, for example, operators that act on
+two 3d electrons and the 4p electron together. `RCF` (`FOR/RCF.f90`)
+calculates these operators by second-order perturbation theory, from the
+orbitals of RCN and without adjustable numbers. RCG and RCE can then use
+them.
+
+How to use it, after RCN, RCN2 and RCG have run in a directory (`NOCSET`
+greater than zero, so that `TAPE2E` and `OUTGINE` exist; `IABG` = 2
+recommended):
+
+    RCF all <path of rcg11kd>
+
+This writes
+
+| File | Contents |
+|---|---|
+| `RCFOUT` | Report: size of the operators, the shifts of F, G, alpha, ... that the same sums contain, and the effect of every kind of excitation |
+| `TAPE2E.W`, `OUTGINE.W` | `TAPE2E` and `OUTGINE` with two more parameters per configuration, `W3` (terms with one open subshell) and `WX` (all others). Give them to RCE under the usual names |
+| `TAPEW`, `INGW` | The operators and their factors, for RCG |
+| `VLIST`, `VRUN/` | The list of excitations, and the RCG run that gives their angular parts |
+
+- **RCE.** `W3` and `WX` enter with the value 1 and the flag -100
+  (fixed). To fit a common factor, give them the flag of a linked group,
+  such as -9, like any other parameters.
+- **RCG.** Put 21 in columns 91-92 of the control card of `ING11`
+  (field `LSONLY`, columns 85-92). RCG then adds the operators to the
+  energy matrices, with the factors in `INGW`, and the wavefunctions,
+  gf values and lifetimes include them. RCG stops if `TAPEW` does not
+  belong to the configurations of the run. The value 20 in the same
+  field is used by RCF itself: RCG writes the Coulomb matrices in LS
+  coupling to `TAPEV` and stops.
+- **Steps.** `RCF decks`, `RCF run <path>` and `RCF fold` do the three
+  parts of `RCF all` one at a time; after a change of `RCFIN` only the
+  last is needed.
+
+The optional file `RCFIN` changes the calculation:
+
+| Line | Meaning |
+|---|---|
+| `SCALE 0.6` | factor of all excitations |
+| `SCALE 1.1 3d -> s` | factor of one kind, named as in `RCFOUT`, but with `o` for the outermost open subshell; the last line that fits counts |
+| `ORDER 2` | plain second order. Normally the interaction of a virtual orbital with the other electrons is included to all orders when the single outermost electron is excited |
+| `SPLIT` | writes every excitation separately on `TAPEX` |
+
+Configurations that are already in the run are left out of the sums. If
+an excitation is marked `ADD THIS CONFIGURATION TO THE RUN` in `RCFOUT`,
+its nearest state is too close for perturbation theory, and it belongs
+in `IN36`.
+
+**How well it works.** The test was made on Cr II, Mn II and Fe II, with
+levels hidden from the fit (every term hidden once, four different
+divisions). The factors of the excitations for each ion were taken from
+the two *other* ions. Median error of the hidden levels, in cm-1:
+
+| | without | with | operators with reversed sign |
+|---|---|---|---|
+| Cr II odd | 69 | 54 | 95 |
+| Mn II odd | 71 | 51 | 110 |
+| Fe II odd | 49 | 32 | 68 |
+| Cr II even | 59 | 57 | 70 |
+| Mn II even | 39 | 36 | 46 |
+| Fe II even | 39 | 37 | 44 |
+
+The gains for the odd levels are significant; those for the even levels
+are small. The factors agree among the three ions. Those well determined
+are given by
+
+    SCALE 0.5
+    SCALE 0.55 3d -> d
+    SCALE 1.1 3d -> s
+    SCALE 0.45 4s -> d
+    SCALE 0.9 o -> f
+    SCALE 0.6 o -> p
+    SCALE 0.2 o -> d
+
+With all factors equal to 1 the odd levels of Mn II and Fe II still
+improve, but the even levels of Cr II and Mn II get worse.
+
+These fits were made with a separate least-squares program, not with RCE.
+In RCE, with a `PRIOR` block and a tail, all factors equal to 1 and one
+division of the levels, the effect was mixed: the median error fell by 17%
+for Cr II odd and Fe II even, changed little in three cases, and rose by a
+third for Mn II even. Test the operators on your own case before relying
+on them.
+
+### Corrections of the terms after a fit (`rcf tune`)
+
+A fit leaves deviations of tens to hundreds of cm-1. They spoil the mixing
+of close levels, and with it the gf values. `rcf tune`, run after RCE in a
+directory with `ING11`, `RCEOUT` and `TAPE2E.W` (or `TAPE2E`), adds to the
+energy matrices the smallest corrections that explain the deviations: one
+symmetric matrix for the states of each configuration with the same L and
+S, the same for all J. It writes them to `TAPEW` and `INGW`, together with
+`W3` and `WX` if the fit has them. The last run of RCG uses them with 21 in
+columns 91-92 of its control card and the fitted parameters in `ING11`.
+
+The line `TUNE 100 20 600 3` in `RCFIN` (these are the default values) gives
+the expected size of the corrections, the error allowed to a level, the
+deviation above which a level is not used, all in cm-1, and the number of
+level errors at which a level loses half its weight (0: never).
+
+The report `TUNEOUT` lists the corrections and the levels. It also gives the
+deviation of every known level from what all the *other* levels predict for
+it. That is the number to judge the setting by; the deviation after the
+corrections is small by construction. A level of a term that has no known
+level, in a configuration without other known states of its L and S, is not
+improved.
