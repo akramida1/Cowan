@@ -221,6 +221,8 @@
         LSJJID.F      | added to RCG and RCE in 2026
         LSJJPAR.F     |
         RCEJJ2E.F     - Include file for RCE20KD.F, true jj coupling
+        RCEPRI.F      - Include file for RCE20KD.F: the state of the
+                        PRIOR cards
         RCEREL.F      - Include file for RCE20KD.F: the state of the
                         relative-energy groups (see DOCS/MANUAL_ADDITIONS.md).
         LSJJ/         - The record of the LS -> jj derivation: the

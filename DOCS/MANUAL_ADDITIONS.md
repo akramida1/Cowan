@@ -362,6 +362,56 @@ configurations with different cores.
 The same structure (1-5) follows for the second parity, if there is one.
 
 
+## Prior knowledge of the parameters in an RCE fit
+
+With many configurations there are more parameters than the known levels
+can determine. The usual remedies, fixing parameters or linking them in
+groups, treat a parameter as known exactly or not at all. A `PRIOR` block
+in `RCEINP` states instead what is expected of each parameter and how
+well: for example, that F2 of an open 3d shell is 0.81 +- 0.03 times its
+Hartree-Fock value. The levels then change a parameter as far as they
+have something to say about it.
+
+The block follows the parameter cards of a parity section, ahead of the
+relative-energy groups:
+
+	 PRIOR                     4.0
+	    3 F2(11)         59.740000      1.800000 B
+	    4 F4(11)         36.660000      1.100000 B
+	    9 EAV d54d       76.300000      4.000000
+	 SHARED B              .060000
+
+| Card | Columns | Meaning |
+|---|---|---|
+| header | 1-6 | ` PRIOR` |
+| | 7-20 | the level error; blank: the `STDEV` of the previous cycle, which is not allowed to grow |
+| | 21-34 | tail: number of level errors at which a deviating level has lost half its weight; blank: all levels weigh the same |
+| parameter | 1-5 | number of the parameter, counted from 1 in this section |
+| | 7-16 | its name, as on the parameter card; it is checked |
+| | 17-30 | expected value |
+| | 31-44 | standard deviation of the expected value |
+| | 46 | a letter A-Z, or blank |
+| shared | 1-9 | ` SHARED ` and the letter |
+| | 17-30 | common relative error of all parameters with that letter, as a fraction |
+
+A blank line ends the block. Numbers need a decimal point in the header
+only. Energies are in the unit of the deck. RCE writes the block to
+`RCEOUT`, with the expected values unchanged, and prints the level error
+and the effective number of parameters in every cycle: a parameter that
+the prior determines alone counts as zero, one that the levels determine
+alone as one.
+
+Things to know:
+
+- The parameter must be free: flag 0 or -99. With 0 RCE does not let a
+  parameter change its sign and moves a negative one to a small positive
+  value, so -99 is the right flag for CI parameters. Fixed parameters
+  (100) are not affected by a prior card. In a linked group the prior acts
+  on the common factor.
+- With a tail, the level error is 1.4826 times the median deviation, not
+  `STDEV`, so that a few wrongly assigned levels do not set it.
+- Without the block the results of RCE are unchanged.
+
 ## Relative-energy groups in an RCE fit
 
 An experimental level list is not one measurement. A compilation carries

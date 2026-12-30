@@ -7,6 +7,13 @@
 Changes since version 26.2.2 of November 10, 2026, not yet released. The
 next release is planned as 26.3.
 
+- **RCE: prior knowledge of the parameters.** A `PRIOR` block in
+  `RCEINP` gives an expected value and a standard deviation for any
+  parameter, and common relative errors for groups of them. All
+  parameters can then be free, even with fewer levels than parameters.
+  Deviating levels can be given less weight. Without the block nothing
+  changes. See
+  [MANUAL_ADDITIONS.md](MANUAL_ADDITIONS.md#prior-knowledge-of-the-parameters-in-an-rce-fit).
 - **New program `RCF`: calculated effective operators.** The effect of
   configurations that are not in the run, calculated from the RCN
   orbitals by perturbation theory, as two new parameters per
